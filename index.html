@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>记忆翻翻乐</title><style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{min-height:100%;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#fff4e0,#ffe3ec 55%,#e3f2ff);color:#5a3a5e;user-select:none}
+h1{text-align:center;padding:20px 0 8px;font-size:30px}
+#hud{display:flex;justify-content:space-around;padding:8px;font-size:17px;font-weight:700}
+#board{display:grid;gap:10px;padding:14px;max-width:480px;margin:0 auto}
+.card2{aspect-ratio:3/4;perspective:600px;cursor:pointer}
+.inner{position:relative;width:100%;height:100%;transition:transform .38s;transform-style:preserve-3d}
+.card2.flipped .inner{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:16px;backface-visibility:hidden;-webkit-backface-visibility:hidden;font-size:clamp(30px,9vw,52px);box-shadow:0 5px 14px rgba(120,60,120,.22)}
+.back{background:linear-gradient(135deg,#ff8fb3,#a06cd5);color:#fff}
+.front{background:#fff;transform:rotateY(180deg)}
+.card2.matched .front{background:#d9f7d4;box-shadow:0 0 0 3px #7ed37e,0 5px 14px rgba(60,160,60,.3)}
+.card2.wrong .front{background:#ffe0e0}
+#tip{text-align:center;padding:6px 10px 22px;font-size:15px;opacity:.85}
+#over{position:fixed;inset:0;background:rgba(70,40,90,.55);display:flex;align-items:center;justify-content:center;z-index:9}
+#over.hidden{display:none}
+.card{background:#fff;border-radius:24px;padding:30px 34px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3);max-width:88vw}
+.big{font-size:30px;font-weight:800;margin-bottom:12px}
+.card p{font-size:17px;line-height:1.6}
+button{display:block;width:100%;margin-top:14px;font-size:18px;font-weight:700;color:#fff;background:linear-gradient(135deg,#ff8fb3,#a06cd5);border:0;border-radius:999px;padding:13px 30px;cursor:pointer}
+button.ghost{background:#f0e6f5;color:#7a4a8e}
+button:active{transform:scale(.97)}
+
+</style></head>
+<body>
+<h1>🧠 记忆翻翻乐</h1>
+<div id="hud"><div>关卡 <span id="level">1</span></div><div>⭐ <span id="score">0</span></div><div>步数 <span id="moves">0</span></div><div>⏱ <span id="time">0</span>s</div></div>
+<div id="board"></div>
+<div id="tip">点开两张牌，找出相同的一对！</div>
+<div id="over" class="hidden"><div class="card"><div class="big" id="overTitle">🎉 过关！</div><p id="result"></p><button id="next">下一关</button><button id="restart" class="ghost">重新开始</button></div></div>
+<script>
+(function(){
+"use strict";
+var EMOJI=['🍎','🍌','🍇','🍓','🍑','🍍','🥝','🍒','🍋','🥭','🍐','🫐'];
+var LEVELS=[{pairs:6,cols:3},{pairs:8,cols:4},{pairs:10,cols:4},{pairs:12,cols:4}];
+var board=document.getElementById('board');
+var level=1,score=0,moves=0,matched=0,first=null,lock=false,seconds=0,timer=null,combo=0;
+var best=+(localStorage.getItem('memoryFlipBest')||0);
+var AC=null;
+function beep(f,d){try{if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();var o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.15,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d);}catch(e){}}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function hud(){
+  document.getElementById('level').textContent=level;
+  document.getElementById('score').textContent=score;
+  document.getElementById('moves').textContent=moves;
+  document.getElementById('time').textContent=seconds;
+}
+function startLevel(){
+  var cfg=LEVELS[Math.min(level-1,LEVELS.length-1)];
+  var deck=shuffle(EMOJI.slice(0,cfg.pairs).concat(EMOJI.slice(0,cfg.pairs)));
+  board.innerHTML='';board.style.gridTemplateColumns='repeat('+cfg.cols+',1fr)';
+  matched=0;moves=0;first=null;lock=false;combo=0;seconds=0;
+  clearInterval(timer);timer=setInterval(function(){seconds++;hud();},1000);
+  deck.forEach(function(sym){
+    var c=document.createElement('div');c.className='card2';c.dataset.sym=sym;
+    c.innerHTML='<div class="inner"><div class="face back">✿</div><div class="face front">'+sym+'</div></div>';
+    c.addEventListener('click',function(){flip(c);});
+    board.appendChild(c);
+  });
+  document.getElementById('over').classList.add('hidden');
+  hud();
+}
+function flip(c){
+  if(lock||c.classList.contains('flipped'))return;
+  c.classList.add('flipped');beep(620,.08);
+  if(!first){first=c;return;}
+  moves++;hud();
+  var a=first,b=c;first=null;
+  if(a.dataset.sym===b.dataset.sym){
+    combo++;matched++;
+    var pts=100+combo*20;score+=pts;
+    a.classList.add('matched');b.classList.add('matched');
+    beep(880,.15);setTimeout(function(){beep(1174,.2);},110);
+    hud();
+    var cfg=LEVELS[Math.min(level-1,LEVELS.length-1)];
+    if(matched===cfg.pairs)setTimeout(win,550);
+  }else{
+    combo=0;lock=true;
+    a.classList.add('wrong');b.classList.add('wrong');beep(220,.18);
+    setTimeout(function(){a.classList.remove('flipped','wrong');b.classList.remove('flipped','wrong');lock=false;},750);
+  }
+}
+function win(){
+  clearInterval(timer);
+  var cfg=LEVELS[Math.min(level-1,LEVELS.length-1)];
+  var bonus=Math.max(0,300-seconds*2-(moves-cfg.pairs)*10);
+  score+=bonus;
+  if(score>best){best=score;localStorage.setItem('memoryFlipBest',best);}
+  var stars=moves<=cfg.pairs+2?'⭐⭐⭐':moves<=cfg.pairs*1.8?'⭐⭐':'⭐';
+  document.getElementById('overTitle').textContent='🎉 第 '+level+' 关过关！';
+  document.getElementById('result').innerHTML=stars+'<br>用时 '+seconds+' 秒 · 步数 '+moves+'<br>本关奖励 +'+bonus+' · 总分 '+score+'<br>历史最高 '+best+' 分';
+  document.getElementById('next').textContent=level>=LEVELS.length?'🏆 挑战更高难度（重打第4关）':'下一关 ▶';
+  document.getElementById('over').classList.remove('hidden');
+  hud();
+}
+document.getElementById('next').addEventListener('click',function(){if(level<LEVELS.length)level++;startLevel();});
+document.getElementById('restart').addEventListener('click',function(){level=1;score=0;startLevel();});
+startLevel();
+})();
+
+</script></body></html>
